@@ -152,6 +152,14 @@
   .cancel{display:none;width:100%;margin-top:8px;padding:11px;cursor:pointer;background:transparent;border:1px solid var(--hair);color:var(--dim);font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.16em;text-transform:uppercase}
   .cancel.on{display:block}
 
+  .strip.sub{padding:8px 0 8px 4px}
+  .strip.sub .val{font-size:14px}
+  .val.dim{color:var(--dim)}
+  .pm-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .pm-k{display:block;font-family:'Inter',sans-serif;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:4px;white-space:nowrap}
+  .pm-note{font-family:'Inter',sans-serif;font-size:10px;color:var(--dim);margin-top:6px;line-height:1.4}
+  .pm-grid input{padding:10px 8px}
+  input[readonly].pm-auto{opacity:.75}
   .feecalc{
     font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.08em;
     color:var(--dim);background:var(--void);border:1px solid var(--hair);
@@ -518,6 +526,7 @@
   </section>
 
   <div class="strip"><span class="eyebrow">Cash collected</span><span class="val good" id="collVal">&mdash;</span></div>
+  <div id="methodStrips"></div>
   <div class="strip"><span class="eyebrow">Still owed to you</span><span class="val amber" id="owedVal">&mdash;</span></div>
   <div class="strip"><span class="eyebrow">Upcoming (not started yet)</span><span class="val" id="upcomingVal">&mdash;</span></div>
   <div class="strip"><span class="eyebrow">Distributable after fixed base</span><span class="val" id="distVal">&mdash;</span></div>
@@ -533,6 +542,14 @@
     <div class="field-row">
       <div class="field"><label>Charged (AED)</label><input type="number" id="rAmt" inputmode="decimal" placeholder="0"></div>
       <div class="field"><label>Received in bank</label><input type="number" id="rRecv" inputmode="decimal" placeholder="Same if no fees"></div>
+    </div>
+    <div class="field pm-wrap"><label>Paid by (optional split)</label>
+      <div class="pm-grid">
+        <div><span class="pm-k">Cash</span><input type="number" id="rPmCash" inputmode="decimal" placeholder="0"></div>
+        <div><span class="pm-k">Card machine</span><input type="number" id="rPmCard" inputmode="decimal" placeholder="0"></div>
+        <div><span class="pm-k">Payment link</span><input type="number" id="rPmLink" inputmode="decimal" placeholder="0"></div>
+      </div>
+      <div class="pm-note" id="rPmNote">Fill any of these and Charged adds up automatically.</div>
     </div>
     <div class="feecalc" id="rFeeCalc">Fees will be worked out from the difference and logged as a cost.</div>
     <div class="field"><label>Date</label><input type="date" id="rDate"></div>
@@ -634,6 +651,14 @@
     <div class="field-row">
       <div class="field"><label>Customer charged</label><input type="number" id="bTotal" inputmode="decimal" placeholder="0"></div>
       <div class="field"><label>Paid so far</label><input type="number" id="bColl" inputmode="decimal" placeholder="0"></div>
+    </div>
+    <div class="field pm-wrap"><label>Paid by (optional split)</label>
+      <div class="pm-grid">
+        <div><span class="pm-k">Cash</span><input type="number" id="bPmCash" inputmode="decimal" placeholder="0"></div>
+        <div><span class="pm-k">Card machine</span><input type="number" id="bPmCard" inputmode="decimal" placeholder="0"></div>
+        <div><span class="pm-k">Payment link</span><input type="number" id="bPmLink" inputmode="decimal" placeholder="0"></div>
+      </div>
+      <div class="pm-note" id="bPmNote">Fill any of these and Paid so far adds up automatically.</div>
     </div>
 
     <div class="field"><label>Received in bank</label><input type="number" id="bRecv" inputmode="decimal" placeholder="Blank if the full amount landed"></div>
@@ -797,6 +822,11 @@
   <section class="section">
     <span class="eyebrow">Bookings</span>
     <div class="rep-grid" id="repBookings"></div>
+  </section>
+
+  <section class="section">
+    <span class="eyebrow">Money Received By Method</span>
+    <div id="repMethods"></div>
   </section>
 
   <section class="section">
@@ -973,16 +1003,23 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     return false;
   }
 
+  // Payment-method split (cash / card machine / payment link). Only written to
+  // the database for records that actually use it, so older data syncs as before.
+  function pmCols(x){ return x.pm?{cash_amt:+x.pm.cash||0,card_amt:+x.pm.card||0,link_amt:+x.pm.link||0}:{}; }
+  function pmFrom(r){
+    var c=+r.cash_amt||0, k=+r.card_amt||0, l=+r.link_amt||0;
+    return (c||k||l||r.cash_amt===0)?{cash:c,card:k,link:l}:undefined;
+  }
   // Maps between the app's shape and the database columns.
   var MAP={
     bookings:{table:'bookings',
-      to:function(b){ return {id:b.id,customer:b.customer,phone:b.phone||null,vehicle:b.vehicle,source:b.source,
+      to:function(b){ return Object.assign({id:b.id,customer:b.customer,phone:b.phone||null,vehicle:b.vehicle,source:b.source,
         type:b.type,service:b.service||null,start_date:b.start,start_time:b.startTime||null,
         end_date:b.end,total:b.total||0,collected:b.collected||0,
         received:(b.received===null||b.received===undefined)?null:b.received,
         cost:(b.cost===null||b.cost===undefined)?null:b.cost,notes:b.notes||null,
         confirmed:(b.confirmed===undefined)?null:String(b.confirmed),
-        stage:b.stage||'confirmed'}; },
+        stage:b.stage||'confirmed'}, pmCols(b)); },
       from:function(r){ return {id:r.id,customer:r.customer,phone:r.phone||'',vehicle:r.vehicle,source:r.source,
         type:r.type,service:r.service||'',start:r.start_date,startTime:r.start_time||'',
         end:r.end_date,endTime:'',total:+r.total||0,collected:+r.collected||0,
@@ -990,19 +1027,19 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
         notes:r.notes||'',
         confirmed:(r.confirmed===null||r.confirmed===undefined)?undefined:
           (r.confirmed==='true'?true:(r.confirmed==='false'?false:r.confirmed)),
-        stage:r.stage||'confirmed'}; }},
+        stage:r.stage||'confirmed',pm:pmFrom(r)}; }},
     costs:{table:'costs',
       to:function(c){ return {id:c.id,amount:c.amount||0,type:c.type,note:c.note||null,
         cost_date:c.date,linked:c.linked||null,driver:c.driver||null}; },
       from:function(r){ return {id:r.id,amount:+r.amount||0,type:r.type,note:r.note||'',
         date:r.cost_date,linked:r.linked||null,driver:r.driver||''}; }},
     revenue:{table:'revenue',
-      to:function(r){ return {id:r.id,amount:r.amount||0,
+      to:function(r){ return Object.assign({id:r.id,amount:r.amount||0,
         received:(r.received===null||r.received===undefined)?null:r.received,
-        type:r.type,car:r.car||null,note:r.note||null,rev_date:r.date}; },
+        type:r.type,car:r.car||null,note:r.note||null,rev_date:r.date},pmCols(r)); },
       from:function(r){ return {id:r.id,amount:+r.amount||0,
         received:r.received===null?null:+r.received,type:r.type,car:r.car||'',
-        note:r.note||'',date:r.rev_date}; }},
+        note:r.note||'',date:r.rev_date,pm:pmFrom(r)}; }},
     personal:{table:'personal',
       to:function(p){ return {id:p.id,kind:p.kind,amount:p.amount||0,type:p.type,
         note:p.note||null,p_date:p.date}; },
@@ -1118,6 +1155,28 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   // logic already used in the live fee calculator on the booking form,
   // so a saved booking's numbers never drift from what was shown while
   // filling it in.
+  var PM_LABEL={cash:'Cash',card:'Card machine',link:'Payment link'};
+  function pmSum(x){ var p=x.pm; return p?(+p.cash||0)+(+p.card||0)+(+p.link||0):0; }
+  function pmText(x){
+    if(!x.pm) return '';
+    return ['cash','card','link'].filter(function(k){return +x.pm[k]>0;})
+      .map(function(k){return PM_LABEL[k]+' '+fmt(x.pm[k]);}).join(' · ');
+  }
+  // Totals by method for a set of bookings (collected) and manual revenue (amount).
+  function methodTotals(bks,revs){
+    var t={cash:0,card:0,link:0,none:0};
+    bks.forEach(function(b){
+      var c=+b.collected||0, m=pmSum(b);
+      if(b.pm){ t.cash+=+b.pm.cash||0; t.card+=+b.pm.card||0; t.link+=+b.pm.link||0; }
+      t.none+=Math.max(0,c-m);
+    });
+    revs.forEach(function(r){
+      var c=+r.amount||0, m=pmSum(r);
+      if(r.pm){ t.cash+=+r.pm.cash||0; t.card+=+r.pm.card||0; t.link+=+r.pm.link||0; }
+      t.none+=Math.max(0,c-m);
+    });
+    return t;
+  }
   function feeAmount(b){
     var base=(+b.collected||0)||(+b.total||0);
     if(b.received===null||b.received===undefined||b.received==='') return 0;
@@ -1224,6 +1283,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     var pay=bk.reduce(function(a,b){return a+(+b.cost||0);},0);
     var coll=bk.reduce(function(a,b){return a+(+b.collected||0);},0)+mrev.reduce(function(a,r){return a+(+r.amount||0);},0);
     var owed=bk.reduce(function(a,b){return a+dueAmount(b);},0);
+    var mt=methodTotals(bk,mrev);
+    document.getElementById('methodStrips').innerHTML=
+      ['cash','card','link'].map(function(k){
+        return '<div class="strip sub"><span class="eyebrow">&nbsp;&nbsp;'+PM_LABEL[k]+'</span><span class="val">'+fmt(mt[k])+'</span></div>';
+      }).join('')+
+      (mt.none>0?'<div class="strip sub"><span class="eyebrow">&nbsp;&nbsp;Method not recorded</span><span class="val dim">'+fmt(mt.none)+'</span></div>':'');
     var co=S.costs.filter(function(c){return inCy(c.date);});
     var cos=co.reduce(function(a,c){return a+(+c.amount||0);},0);
     var net=rev-pay-cos,tgt=S.target;
@@ -1289,9 +1354,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
     // recent revenue: bookings + manual, merged
     var revRows=bk.map(function(b){
-      return {d:b.start,n:b.customer||'Booking',m:fleet(b).s+' · booking',a:+b.total||0,id:null};
+      return {d:b.start,n:b.customer||'Booking',m:fleet(b).s+' · booking'+(pmText(b)?' · '+pmText(b):''),a:+b.total||0,id:null};
     }).concat(mrev.map(function(r){
-      return {d:r.date,n:r.note||r.type,m:r.type+(r.car&&r.car!=='Not vehicle-related'?' · '+r.car:''),a:+r.amount||0,id:r.id};
+      return {d:r.date,n:r.note||r.type,m:r.type+(r.car&&r.car!=='Not vehicle-related'?' · '+r.car:'')+(pmText(r)?' · '+pmText(r):''),a:+r.amount||0,id:r.id};
     })).sort(function(a,b){return a.d<b.d?1:-1;});
     document.getElementById('recentRev').innerHTML=revRows.length?revRows.slice(0,5).map(function(r){
       return '<div class="row"><div class="row-main"><div class="row-name">'+esc(r.n)+
@@ -1683,6 +1748,34 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     bkReadout();
   }
 
+  // Split-by-method inputs drive the total: any amount entered makes the total the sum
+  function pmWire(pref,totalId,after){
+    var ids=[pref+'Cash',pref+'Card',pref+'Link'], tot=document.getElementById(totalId);
+    function upd(){
+      var sum=ids.reduce(function(a,i){return a+(parseFloat(V(i))||0);},0);
+      var note=document.getElementById(pref+'Note');
+      if(sum>0){
+        tot.value=sum; tot.readOnly=true; tot.classList.add('pm-auto');
+        note.textContent='Total '+fmt(sum)+' (clear the boxes above to type a total yourself).';
+      } else {
+        tot.readOnly=false; tot.classList.remove('pm-auto');
+        note.textContent='Fill any of these and '+(totalId==='bColl'?'Paid so far':'Charged')+' adds up automatically.';
+      }
+      after();
+    }
+    ids.forEach(function(i){ document.getElementById(i).addEventListener('input',upd); });
+    return upd;
+  }
+  var bPmUpd=pmWire('bPm','bColl',function(){ bkReadout(); });
+  var rPmUpd=pmWire('rPm','rAmt',function(){ revReadout(); });
+  function pmRead(pref,had){
+    var c=parseFloat(V(pref+'Cash'))||0,k=parseFloat(V(pref+'Card'))||0,l=parseFloat(V(pref+'Link'))||0;
+    if(c||k||l) return {cash:c,card:k,link:l};
+    return had?{cash:0,card:0,link:0}:undefined;
+  }
+  function pmFill(pref,x){
+    setV(pref+'Cash',x&&x.pm&&x.pm.cash?x.pm.cash:''); setV(pref+'Card',x&&x.pm&&x.pm.card?x.pm.card:''); setV(pref+'Link',x&&x.pm&&x.pm.link?x.pm.link:'');
+  }
   var bFeeUpd=bkReadout, rFeeUpd=revReadout;
   ['bTotal','bColl','bRecv','bCost'].forEach(function(id){
     document.getElementById(id).addEventListener('input',bkReadout);
@@ -1708,11 +1801,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     document.getElementById('bkFormTitle').textContent='New booking';
     document.getElementById('costFormTitle').textContent='New business cost';
     document.getElementById('revFormTitle').textContent='Other revenue';
-    ['bCust','bPhone','bTotal','bColl','bRecv','bCost','cAmt','cNote','cDriver','rAmt','rRecv','rNote','piAmt','piNote','poAmt','poNote','bStartT'].forEach(function(i){ setV(i,''); });
+    ['bCust','bPhone','bTotal','bColl','bRecv','bCost','cAmt','cNote','cDriver','bPmCash','bPmCard','bPmLink','rPmCash','rPmCard','rPmLink','rAmt','rRecv','rNote','piAmt','piNote','poAmt','poNote','bStartT'].forEach(function(i){ setV(i,''); });
     setSel('bStage','confirmed');
     var chh=document.getElementById('custHint'); if(chh){ chh.style.display='none'; chh.innerHTML=''; }
     ['bStart','bEnd','cDate','rDate','piDate','poDate'].forEach(function(i){ setV(i,today()); });
     if(typeof bkFields==='function'){ bkFields(); revReadout(); }
+    if(typeof bPmUpd==='function'){ bPmUpd(); rPmUpd(); }
     if(typeof refreshDriverUI==='function') refreshDriverUI();
   }
 
@@ -1763,6 +1857,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       ['End', b.end||'-'],
       ['Total charged', fmt(b.total)],
       ['Collected so far', fmt(b.collected)],
+      ['Paid by', pmText(b)||'-'],
       ['Received in bank', b.received==null?'-':fmt(b.received)],
       ['Payout (borrowed)', b.cost==null?'-':fmt(b.cost)],
       ['Notes', b.notes||'-']
@@ -2155,6 +2250,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       start:V('bStart')||today(),startTime:chauff?V('bStartT'):'',
       end:multi?(V('bEnd')||V('bStart')||today()):(V('bStart')||today()),endTime:'',
       total:tot||0,collected:coll,
+      pm:pmRead('bPm',!!(edit.bk&&(S.bookings.filter(function(b){return b.id===edit.bk;})[0]||{}).pm)),
       received: rv===''?null:(parseFloat(rv)||0),
       cost: borrowed?(parseFloat(V('bCost'))||0):0,
       notes:''
@@ -2186,7 +2282,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     if(!a||a<=0){ document.getElementById('rAmt').focus(); return; }
     var rv=V('rRecv').trim();
     var d={amount:a,received:rv===''?null:(parseFloat(rv)||0),
-      type:V('rType'),car:V('rCar'),note:V('rNote').trim(),date:V('rDate')||today()};
+      type:V('rType'),car:V('rCar'),note:V('rNote').trim(),date:V('rDate')||today(),
+      pm:pmRead('rPm',!!(edit.rv&&(S.revenue.filter(function(r){return r.id===edit.rv;})[0]||{}).pm))};
     var id;
     if(edit.rv){ id=edit.rv; S.revenue=S.revenue.map(function(r){return r.id===id?Object.assign({},r,d):r;}); }
     else { id='r'+Date.now(); d.id=id; S.revenue.push(d); }
@@ -2294,7 +2391,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     return {
       days:days, rev:rev, pay:pay, cos:cos, net:net,
       carStats:carStats, fleetBusyDays:fleetBusyDays, fleetZeroDays:fleetZeroDays,
-      costByType:costByType, swaps:swaps, earlyFinishes:earlyFinishes,
+      byMethod:methodTotals(confirmedBookings,mrev), costByType:costByType, swaps:swaps, earlyFinishes:earlyFinishes,
       outstanding:outstanding, totalBookings:totalBookings, avgLen:avgLen,
       confirmedCount:confirmedBookings.length, potentialCount:potentialBookings.length,
       borrowedStats:borrowedStats
@@ -2375,6 +2472,13 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       '<div class="rep-stat"><span class="eyebrow">Avg. Booking Length</span><div class="val">'+(r.avgLen?r.avgLen.toFixed(1):'0')+' days</div></div>'+
       '<div class="rep-stat"><span class="eyebrow">Still Outstanding</span><div class="val">'+fmt(r.outstanding)+'</div></div>';
 
+    var bm=r.byMethod||{cash:0,card:0,link:0,none:0}, bmTot=bm.cash+bm.card+bm.link+bm.none;
+    document.getElementById('repMethods').innerHTML = bmTot>0 ?
+      ['cash','card','link','none'].filter(function(k){return k!=='none'||bm.none>0;}).map(function(k){
+        var lab=k==='none'?'Method not recorded':PM_LABEL[k], pc=Math.round((bm[k]/bmTot)*100);
+        return '<div class="rep-cost-row"><span class="k">'+lab+' <span style="color:var(--dim)">'+pc+'%</span></span><span class="v">'+fmt(bm[k])+'</span></div>';
+      }).join('')+'<div class="rep-cost-row"><span class="k">Total collected</span><span class="v">'+fmt(bmTot)+'</span></div>'
+      : '<div class="rep-empty">Nothing collected this month.</div>';
     var costKeys = Object.keys(r.costByType);
     document.getElementById('repCosts').innerHTML = costKeys.length ?
       costKeys.sort(function(a,b){return r.costByType[b]-r.costByType[a];}).map(function(k){
@@ -2599,7 +2703,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       setVehicleField(b.vehicle); setSel('bSrc',b.source); setSel('bType',b.type);
       if(b.service) setSel('bSvc',b.service);
       setV('bStart',b.start); setV('bStartT',b.startTime); setV('bEnd',b.end);
-      setV('bTotal',b.total); setV('bColl',b.collected);
+      setV('bTotal',b.total); setV('bColl',b.collected); pmFill('bPm',b); bPmUpd(); if(!pmSum(b)) setV('bColl',b.collected);
       setV('bRecv',(b.received===null||b.received===undefined)?'':b.received);
       setV('bCost',(b.cost===null||b.cost===undefined)?'':b.cost);
       bkFields();
@@ -2633,6 +2737,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       var r=S.revenue.filter(function(x){return x.id===el.dataset.er;})[0]; if(!r) return;
       closeAll(); goTab('dash');
       setV('rAmt',r.amount); setV('rRecv',(r.received===null||r.received===undefined)?'':r.received);
+      pmFill('rPm',r); rPmUpd(); if(!pmSum(r)) setV('rAmt',r.amount);
       setSel('rType',r.type); setSel('rCar',r.car||'Not vehicle-related');
       setV('rNote',r.note); setV('rDate',r.date); rFeeUpd();
       edit.rv=r.id;
