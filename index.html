@@ -614,6 +614,14 @@
       <option value="finished">Finished</option>
     </select></div>
 
+    <div class="field"><label>Customer type</label><select id="bB2b">
+      <option value="">Normal customer</option>
+      <option value="1">B2B (another company)</option>
+    </select></div>
+    <div class="field" id="b2bCoWrap" style="display:none"><label>Company name</label>
+      <input type="text" id="bB2bCo" placeholder="Which company has the car?">
+    </div>
+
     <div class="field-row">
       <div class="field"><label>Vehicle</label><select id="bVeh">
         <option>Brabus G-Wagon</option><option>Cadillac Escalade</option>
@@ -1006,6 +1014,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   // Payment-method split (cash / card machine / payment link). Only written to
   // the database for records that actually use it, so older data syncs as before.
   function pmCols(x){ return x.pm?{cash_amt:+x.pm.cash||0,card_amt:+x.pm.card||0,link_amt:+x.pm.link||0}:{}; }
+  // B2B columns are only written once a booking has been marked B2B (or un-marked), so the app keeps working before the SQL is run.
+  function b2bCols(x){ return x.b2b===undefined?{}:{b2b:!!x.b2b,b2b_company:x.b2b?(x.b2bCompany||null):null}; }
   function pmFrom(r){
     var c=+r.cash_amt||0, k=+r.card_amt||0, l=+r.link_amt||0;
     return (c||k||l||r.cash_amt===0)?{cash:c,card:k,link:l}:undefined;
@@ -1019,7 +1029,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
         received:(b.received===null||b.received===undefined)?null:b.received,
         cost:(b.cost===null||b.cost===undefined)?null:b.cost,notes:b.notes||null,
         confirmed:(b.confirmed===undefined)?null:String(b.confirmed),
-        stage:b.stage||'confirmed'}, pmCols(b)); },
+        stage:b.stage||'confirmed'}, pmCols(b), b2bCols(b)); },
       from:function(r){ return {id:r.id,customer:r.customer,phone:r.phone||'',vehicle:r.vehicle,source:r.source,
         type:r.type,service:r.service||'',start:r.start_date,startTime:r.start_time||'',
         end:r.end_date,endTime:'',total:+r.total||0,collected:+r.collected||0,
@@ -1027,7 +1037,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
         notes:r.notes||'',
         confirmed:(r.confirmed===null||r.confirmed===undefined)?undefined:
           (r.confirmed==='true'?true:(r.confirmed==='false'?false:r.confirmed)),
-        stage:r.stage||'confirmed',pm:pmFrom(r)}; }},
+        stage:r.stage||'confirmed',pm:pmFrom(r),
+        b2b:r.b2b?true:undefined,b2bCompany:r.b2b?(r.b2b_company||''):undefined}; }},
     costs:{table:'costs',
       to:function(c){ return {id:c.id,amount:c.amount||0,type:c.type,note:c.note||null,
         cost_date:c.date,linked:c.linked||null,driver:c.driver||null}; },
@@ -1541,7 +1552,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       var f=fleet(b);
       var due=dueAmount(b);
       return '<div class="row" data-detail-id="'+b.id+'" style="cursor:pointer"><div class="row-main"><div class="row-name">'+esc(b.customer)+
-        '</div><div class="row-meta" style="color:'+f.c+'">'+esc(f.s)+' · '+esc(b.type)+' · '+lbl(b.start)+' → '+lbl(b.end)+'</div></div>'+
+        '</div><div class="row-meta" style="color:'+f.c+'">'+esc(f.s)+' · '+esc(b.type)+(b.b2b?' · B2B'+(b.b2bCompany?' '+esc(b.b2bCompany):''):'')+' · '+lbl(b.start)+' → '+lbl(b.end)+'</div></div>'+
         '<div class="row-amt">'+fmt(b.total)+(due?'<div class="row-meta" style="color:var(--amber);text-align:right">'+fmt(due)+' due</div>':'')+'</div></div>';
     }).join(''):'<div class="empty">Nothing booked'+(calCar?' for '+esc(calCar):'')+' on this day.</div>';
   }
@@ -1572,7 +1583,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       return '<div class="bk" style="border-left-color:'+f.c+'">'+
         '<div class="bk-top"><div><div class="bk-name">'+esc(b.customer||autoName(b.vehicle,b.source,b.type,b.service))+'</div>'+
         '<div class="bk-veh" style="color:'+f.c+'">'+esc(f.s)+(f.t?' · '+esc(f.t):'')+' · '+esc(b.type)+
-        ' · '+(b.source==='external'?'borrowed':'ours')+'</div></div>'+
+        ' · '+(b.source==='external'?'borrowed':'ours')+(b.b2b?' · <span style="color:var(--gold)">B2B'+(b.b2bCompany?': '+esc(b.b2bCompany):'')+'</span>':'')+'</div></div>'+
         '<div class="bk-tot">'+fmt(b.total)+'</div></div>'+
         '<div class="bk-grid">'+
           '<div><div class="bk-k">Dates</div><div class="bk-v" style="font-size:11px">'+lbl(b.start)+' → '+lbl(b.end)+'</div></div>'+
@@ -1744,6 +1755,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     document.getElementById('endWrap').style.display=multi?'block':'none';
     document.getElementById('startLbl').textContent=multi?'Start date':'Date';
     document.getElementById('borrowRow').style.display=(V('bSrc')==='external')?'block':'none';
+    document.getElementById('b2bCoWrap').style.display=(V('bB2b')==='1')?'block':'none';
     if(!multi) setV('bEnd',V('bStart'));
     bkReadout();
   }
@@ -1780,6 +1792,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   ['bTotal','bColl','bRecv','bCost'].forEach(function(id){
     document.getElementById(id).addEventListener('input',bkReadout);
   });
+  document.getElementById('bB2b').addEventListener('change',function(){
+    document.getElementById('b2bCoWrap').style.display=(V('bB2b')==='1')?'block':'none';
+  });
   ['bType','bSvc','bSrc'].forEach(function(id){
     document.getElementById(id).addEventListener('change',bkFields);
   });
@@ -1802,7 +1817,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     document.getElementById('costFormTitle').textContent='New business cost';
     document.getElementById('revFormTitle').textContent='Other revenue';
     ['bCust','bPhone','bTotal','bColl','bRecv','bCost','cAmt','cNote','cDriver','bPmCash','bPmCard','bPmLink','rPmCash','rPmCard','rPmLink','rAmt','rRecv','rNote','piAmt','piNote','poAmt','poNote','bStartT'].forEach(function(i){ setV(i,''); });
-    setSel('bStage','confirmed');
+    setSel('bStage','confirmed'); setSel('bB2b',''); setV('bB2bCo','');
     var chh=document.getElementById('custHint'); if(chh){ chh.style.display='none'; chh.innerHTML=''; }
     ['bStart','bEnd','cDate','rDate','piDate','poDate'].forEach(function(i){ setV(i,today()); });
     if(typeof bkFields==='function'){ bkFields(); revReadout(); }
@@ -1851,6 +1866,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       ['Customer', b.customer||'-'],
       ['Vehicle', b.vehicle||'-'],
       ['Car is', b.source==='external'?'Borrowed':'Ours'],
+      ['Customer type', b.b2b?('B2B'+(b.b2bCompany?' - '+esc(b.b2bCompany):'')):'Normal'],
       ['Type', b.type||'-'],
       ['Service', b.service||'-'],
       ['Start', (b.start||'-')+(b.startTime?' '+b.startTime:'')],
@@ -2242,7 +2258,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     var rv=V('bRecv').trim();
     var coll=parseFloat(V('bColl'))||0;
     var borrowed=V('bSrc')==='external';
+    var isB2b=V('bB2b')==='1';
+    var prevBk=edit.bk?(S.bookings.filter(function(b){return b.id===edit.bk;})[0]||{}):{};
     var d={
+      b2b: isB2b?true:(prevBk.b2b?false:undefined),
+      b2bCompany: isB2b?V('bB2bCo').trim():undefined,
       customer:V('bCust').trim()||autoName(getVehicleValue(),V('bSrc'),V('bType'),svc),
       phone:V('bPhone').trim(),
       stage:V('bStage')||'confirmed',
@@ -2394,7 +2414,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       byMethod:methodTotals(confirmedBookings,mrev), costByType:costByType, swaps:swaps, earlyFinishes:earlyFinishes,
       outstanding:outstanding, totalBookings:totalBookings, avgLen:avgLen,
       confirmedCount:confirmedBookings.length, potentialCount:potentialBookings.length,
-      borrowedStats:borrowedStats
+      borrowedStats:borrowedStats,
+      b2bCount:confirmedBookings.filter(function(b){return b.b2b;}).length,
+      b2bRevenue:confirmedBookings.filter(function(b){return b.b2b;}).reduce(function(a,b){return a+(+b.total||0);},0)
     };
   }
 
@@ -2470,7 +2492,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       '<div class="rep-stat"><span class="eyebrow">Confirmed Bookings</span><div class="val">'+r.confirmedCount+'</div></div>'+
       '<div class="rep-stat"><span class="eyebrow">Potential (Unconverted)</span><div class="val">'+r.potentialCount+'</div></div>'+
       '<div class="rep-stat"><span class="eyebrow">Avg. Booking Length</span><div class="val">'+(r.avgLen?r.avgLen.toFixed(1):'0')+' days</div></div>'+
-      '<div class="rep-stat"><span class="eyebrow">Still Outstanding</span><div class="val">'+fmt(r.outstanding)+'</div></div>';
+      '<div class="rep-stat"><span class="eyebrow">Still Outstanding</span><div class="val">'+fmt(r.outstanding)+'</div></div>'+
+      (r.b2bCount?'<div class="rep-stat"><span class="eyebrow">B2B Bookings</span><div class="val">'+r.b2bCount+' · '+fmt(r.b2bRevenue)+'</div></div>':'');
 
     var bm=r.byMethod||{cash:0,card:0,link:0,none:0}, bmTot=bm.cash+bm.card+bm.link+bm.none;
     document.getElementById('repMethods').innerHTML = bmTot>0 ?
@@ -2701,6 +2724,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       closeAll(); goTab('book');
       setV('bCust',b.customer); setV('bPhone',b.phone); setSel('bStage',b.stage||'confirmed');
       setVehicleField(b.vehicle); setSel('bSrc',b.source); setSel('bType',b.type);
+      setSel('bB2b',b.b2b?'1':''); setV('bB2bCo',b.b2bCompany||'');
       if(b.service) setSel('bSvc',b.service);
       setV('bStart',b.start); setV('bStartT',b.startTime); setV('bEnd',b.end);
       setV('bTotal',b.total); setV('bColl',b.collected); pmFill('bPm',b); bPmUpd(); if(!pmSum(b)) setV('bColl',b.collected);
