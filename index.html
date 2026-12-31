@@ -249,7 +249,9 @@
   .bk-v.prof{color:var(--green)}
   .bk-v.miss{color:var(--amber);font-size:10px}
   .bk-note{font-size:13px;color:var(--dim);margin-top:10px;line-height:1.5}
-  .bk-acts{display:flex;gap:8px;margin-top:11px}
+  .bk-acts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .bk-acts .mini{text-align:center;padding:11px 2px;white-space:nowrap}
+  .bk-acts .mini[data-wa]{grid-column:1/-1;padding:12px 8px;color:var(--cyan);border-color:var(--cyan)}
   .mini{background:transparent;border:1px solid var(--hair);color:var(--dim);font-family:'Inter',sans-serif;font-size:9px;letter-spacing:.14em;text-transform:uppercase;padding:6px 11px;cursor:pointer}
   .mini:hover{color:var(--ice);border-color:var(--hair-hot)}
   .mini.danger:hover{color:var(--warn);border-color:var(--warn)}
@@ -1594,7 +1596,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
           '<div><div class="bk-k">Profit</div>'+(noCost?'<div class="bk-v miss">Unknown</div>':'<div class="bk-v prof">'+fmt(prof)+'</div>')+'</div>'+
         '</div>'+
         (b.notes?'<div class="bk-note">'+esc(b.notes)+'</div>':'')+
-        '<div class="bk-acts"><button class="mini" data-eb="'+b.id+'">Edit</button>'+
+        '<div class="bk-acts"><button class="mini" data-wa="'+b.id+'">WhatsApp</button><button class="mini" data-eb="'+b.id+'">Edit</button>'+
         '<button class="mini" data-ext="'+b.id+'">Extend</button>'+
         '<button class="mini" data-swap="'+b.id+'">Swap Vehicle</button>'+
         '<button class="mini danger" data-db="'+b.id+'">Delete</button></div></div>';
@@ -1883,7 +1885,43 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       '<div class="bk-detail-sub">'+(b.customer||'No customer name')+'</div>'+
       rows.map(function(r){
         return '<div class="bk-detail-row"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>';
-      }).join('');
+      }).join('')+
+      '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--hair)">'+
+        '<div class="bk-detail-sub" style="margin-bottom:10px">WhatsApp group message</div>'+
+        '<div class="field"><label>Delivery location</label><input type="text" id="waLoc" placeholder="e.g. Address Downtown, Tower 2"></div>'+
+        '<div class="field"><label>Time</label><input type="text" id="waTime" placeholder="e.g. 10:00 AM" value="'+esc(b.startTime||'')+'"></div>'+
+        '<div class="field"><label>Message</label><textarea id="waMsg" rows="9" readonly style="font-size:13px"></textarea></div>'+
+        '<button class="btn" id="waCopy" style="width:100%">Copy for WhatsApp</button>'+
+      '</div>';
+    function waBuild(){
+      var loc=document.getElementById('waLoc').value.trim();
+      var tm=document.getElementById('waTime').value.trim();
+      var txt=
+        'Booking: '+(b.vehicle||'-')+(b.customer?' - '+b.customer:'')+'\n'+
+        'Car: '+(b.vehicle||'-')+'\n'+
+        'Customer: '+(b.customer||'-')+'\n'+
+        'Phone: '+(b.phone||'-')+'\n'+
+        'Delivery location: '+(loc||'-')+'\n'+
+        'Time: '+(tm||'-')+'\n'+
+        'Total charged: '+fmt(b.total);
+      document.getElementById('waMsg').value=txt;
+      return txt;
+    }
+    document.getElementById('waLoc').addEventListener('input',waBuild);
+    document.getElementById('waTime').addEventListener('input',waBuild);
+    document.getElementById('waCopy').addEventListener('click',function(){
+      var txt=waBuild();
+      function done(){ flash('Copied. Paste it in WhatsApp'); }
+      function fallback(){
+        var ta=document.getElementById('waMsg'); ta.removeAttribute('readonly'); ta.focus(); ta.select();
+        try{ document.execCommand('copy'); done(); }catch(e){ flash('Select the message and copy it',true); }
+        ta.setAttribute('readonly','');
+      }
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(done,fallback);
+      } else fallback();
+    });
+    waBuild();
     document.getElementById('bkDetailModal').classList.add('open');
   }
   document.getElementById('bkDetailClose').addEventListener('click',function(){
@@ -2734,6 +2772,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       edit.bk=b.id; custLookup();
       openForm('formBk','btnBk','saveBk','bkFormTitle','Editing booking');
       document.getElementById('saveBk').textContent='Update booking';
+      return;
+    }
+    if((el=ev.target.closest('[data-wa]'))){
+      var wb=S.bookings.filter(function(x){return x.id===el.dataset.wa;})[0]; if(wb) openBkDetail(wb);
       return;
     }
     if((el=ev.target.closest('[data-db]'))){ dropFee(el.dataset.db); S.bookings=S.bookings.filter(function(x){return x.id!==el.dataset.db;}); save(); render(); return; }
