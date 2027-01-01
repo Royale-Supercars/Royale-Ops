@@ -746,6 +746,24 @@
   .fx-result b{color:var(--ice);font-size:15px}
   .fx-credit{font-size:10.5px;color:var(--dimmer);margin-top:10px;line-height:1.4}
   .fx-credit a{color:var(--dim)}
+
+  /* ---- activity log ---- */
+  .more-grid{grid-template-columns:repeat(4,1fr);gap:8px}
+  .more-item{font-size:11.5px}
+  .act-f{display:flex;gap:7px;margin:0 0 6px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+  .act-f button{flex:none;padding:7px 13px;border-radius:20px;border:1px solid var(--hair-hot);background:transparent;font-family:'Inter',sans-serif;font-size:12px;font-weight:600;color:var(--dim);white-space:nowrap;cursor:pointer}
+  .act-f button.on{background:var(--gold);color:#fff;border-color:var(--gold)}
+  .act-day{font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin:18px 0 6px}
+  .act{display:flex;gap:11px;padding:12px 0;border-bottom:1px solid var(--hair);align-items:flex-start}
+  .act-av{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Inter',sans-serif;font-weight:700;font-size:13px;background:var(--gold);color:#fff}
+  .act-av.o{background:#2b3a55;color:#cfe0ff}
+  .act-body{flex:1;min-width:0}
+  .act-t{font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.45;color:var(--ice)}
+  .act-t b{font-weight:600}
+  .act-m{font-family:'Inter',sans-serif;font-size:11.5px;color:var(--dim);margin-top:3px}
+  .act-tag{display:inline-block;font-family:'Inter',sans-serif;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:10px;margin-right:6px}
+  .t-del{background:rgba(255,90,90,.15);color:#ff7b7b}.t-add{background:rgba(80,200,120,.15);color:#5fd38a}.t-edit{background:rgba(232,165,75,.15);color:#E8A54B}
+  .act-r{flex:none;font-family:'Inter',sans-serif;font-size:11px;font-weight:700;color:var(--gold);background:transparent;border:1px solid var(--gold);border-radius:14px;padding:6px 12px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -1306,6 +1324,14 @@
 </div>
 
 <!-- ===== CUSTOMERS ===== -->
+<div class="pane" id="pane-act">
+  <section class="section"><span class="eyebrow">Activity log</span>
+    <div class="act-f" id="actFilters" style="margin-top:12px"></div>
+    <div id="actList"></div>
+    <p class="note">Shows who added, changed or deleted bookings, costs and revenue. Personal is never logged.</p>
+  </section>
+</div>
+
 <div class="pane" id="pane-cust">
   <div class="cust-sum" id="custSum"></div>
   <div class="field" style="margin:14px 0 0"><input type="search" id="custSearch" placeholder="Search name or phone"></div>
@@ -1331,6 +1357,7 @@
       <button class="more-item" data-more="per"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>Personal</button>
       <button class="more-item" data-more="rep"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Reports</button>
       <button class="more-item" data-more="cust"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.4c1.8.8 3 2.6 3 5.6"/></svg>Customers</button>
+      <button class="more-item" data-more="act"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Activity</button>
     </div>
     <button class="more-out" id="btnSignOut">Sign out</button>
   </div>
@@ -1390,6 +1417,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     var res=await sb.auth.signInWithPassword({email:email,password:pass});
     loginBtn.disabled=false;
     if(res.error){ loginErr.textContent=res.error.message; return; }
+    actSetUser(res.data&&(res.data.user||(res.data.session&&res.data.session.user)));
     showApp();
     boot();
   }
@@ -1411,7 +1439,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   async function checkSession(){
     if(!sb){ showLogin('Database not connected - set it up in Supabase first'); return false; }
     var res=await sb.auth.getSession();
-    if(res.data && res.data.session){ showApp(); return true; }
+    if(res.data && res.data.session){ actSetUser(res.data.session.user); showApp(); return true; }
     showLogin();
     return false;
   }
@@ -1652,6 +1680,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   }
 
   function afterLoad(){
+    actBase(); actPull();
     document.getElementById('targetInput').value=S.target;
     document.getElementById('budgetInput').value=S.budget;
     render();
@@ -1661,6 +1690,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   function save(){ clearTimeout(t); t=setTimeout(function(){ doSave(); },250); }
 
   async function doSave(quiet){
+    var __act=actDiff();
     cacheWrite();
     var ex=document.getElementById('exportBox'); if(ex) ex.value=JSON.stringify(S);
     if(!sb){ if(!quiet) flash('Saved locally only',true); return; }
@@ -1681,12 +1711,153 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       }
       var se=await sb.from('settings').upsert([{id:1,target:S.target,budget:S.budget}],{onConflict:'id'});
       if(se.error) throw se.error;
+      actCommit(__act);
       if(!quiet) flash('Saved');
     }catch(e){
       console.error(e);
       flash('Save failed - cached',true);
     }
   }
+
+  // ================= ACTIVITY LOG =================
+  var ACT_KEY='royale_activity', ACTOR='', ACT=[], ACT_PREV=null, ACT_FILTER='all', ACT_REMOTE=true;
+  function actSetUser(u){
+    var em=(u&&u.email)||'';
+    var nm=em?em.split('@')[0].replace(/[._-]+/g,' ').replace(/\d+$/,'').trim():'';
+    ACTOR=nm?nm.replace(/\b\w/g,function(c){return c.toUpperCase();}):'Someone';
+  }
+  function actStable(o){
+    if(o===null||typeof o!=='object') return JSON.stringify(o===undefined?null:o);
+    if(Array.isArray(o)) return '['+o.map(actStable).join(',')+']';
+    return '{'+Object.keys(o).sort().filter(function(k){return o[k]!==undefined;}).map(function(k){return JSON.stringify(k)+':'+actStable(o[k]);}).join(',')+'}';
+  }
+  function actSnap(){
+    var p={};
+    ['bookings','costs','revenue'].forEach(function(k){
+      p[k]={};
+      S[k].forEach(function(x){ if(String(x.id).indexOf('fee-')===0) return; p[k][x.id]=JSON.parse(JSON.stringify(x)); });
+    });
+    return p;
+  }
+  function actBase(){ ACT_PREV=actSnap(); }
+  function actLoadLocal(){ try{ ACT=JSON.parse(localStorage.getItem(ACT_KEY)||'[]')||[]; }catch(e){ ACT=[]; } }
+  function actSaveLocal(){ try{ localStorage.setItem(ACT_KEY,JSON.stringify(ACT.slice(0,400))); }catch(e){} }
+  function actBkName(b){ return b.customer||autoName(b.vehicle,b.source,b.type,b.service); }
+  function actBkLine(b){ return (b.vehicle||'')+' \u00b7 '+lbl(b.start)+(b.end&&b.end!==b.start?' \u2192 '+lbl(b.end):'')+' \u00b7 '+fmt(b.total); }
+  function actEntry(act,kind,title,detail,snap){
+    return {id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),at:Date.now(),who:ACTOR||'Someone',act:act,kind:kind,title:title,detail:detail||'',snap:snap||null};
+  }
+  function actDescribeBk(o,n){
+    var bits=[];
+    if(o.vehicle!==n.vehicle) bits.push('Car swapped '+esc(o.vehicle||'-')+' \u2192 '+esc(n.vehicle||'-'));
+    if(+o.total!==+n.total) bits.push('Total changed '+fmt(o.total)+' \u2192 '+fmt(n.total));
+    if(o.start!==n.start||o.end!==n.end) bits.push('Dates changed to '+lbl(n.start)+' \u2192 '+lbl(n.end));
+    if(+o.collected!==+n.collected) bits.push('Collected '+fmt(o.collected)+' \u2192 '+fmt(n.collected));
+    if(actStable(o.confirmed)!==actStable(n.confirmed)||o.stage!==n.stage){
+      var c=n.confirmed;
+      bits.push(c===true||c==='true'?'Marked as Paid':(c===false||c==='false'?'Marked as Not paid':'Status changed'));
+    }
+    if((o.customer||'')!==(n.customer||'')) bits.push('Name changed');
+    if(!bits.length) bits.push('Details updated');
+    return bits.slice(0,3).join('<br>');
+  }
+  function actDiff(){
+    if(!ACT_PREV) return [];
+    var out=[], cur=actSnap();
+    ['bookings','costs','revenue'].forEach(function(k){
+      var a=ACT_PREV[k]||{}, b=cur[k]||{}, id;
+      var kind=k==='bookings'?'booking':(k==='costs'?'cost':'revenue');
+      function cl(x){ return k==='bookings'?'<b>'+esc(actBkName(x))+'</b>':(kind==='cost'?'Cost':'Revenue')+' \u00b7 '+esc(x.type||x.note||'')+' \u00b7 '+fmt(x.amount); }
+      function dt(x){ return k==='bookings'?esc(actBkLine(x)):''; }
+      for(id in b){ if(!a[id]) out.push(actEntry('add',kind,cl(b[id]),dt(b[id]))); }
+      for(id in a){ if(!b[id]){
+        var snap=null;
+        if(k==='bookings'){ var fee=S.costs.filter(function(c){return c.id==='fee-'+id;})[0]||null;
+          var bin=binGet().filter(function(x){return x.bk.id===id;})[0];
+          snap={bk:a[id],fee:(bin&&bin.fee)||fee||null}; }
+        out.push(actEntry('del',kind,cl(a[id]),dt(a[id]),snap));
+      } }
+      for(id in b){ if(a[id] && actStable(a[id])!==actStable(b[id])){
+        var d=k==='bookings'?dt(b[id])+'<br>'+actDescribeBk(a[id],b[id]):
+          (+a[id].amount!==+b[id].amount?'Amount changed '+fmt(a[id].amount)+' \u2192 '+fmt(b[id].amount):'Details updated');
+        out.push(actEntry('edit',kind,cl(b[id]),d));
+      } }
+    });
+    return out;
+  }
+  function actCommit(list){
+    actBase();
+    if(!list||!list.length) return;
+    ACT=list.concat(ACT); actSaveLocal();
+    if(sb && ACT_REMOTE){
+      var rows=list.map(function(e){ return {id:e.id,at:e.at,who:e.who,act:e.act,kind:e.kind,title:e.title,detail:e.detail,snap:e.snap}; });
+      try{
+        var r=sb.from('activity_log').insert(rows);
+        if(r && r.then) r.then(function(x){ if(x&&x.error) ACT_REMOTE=false; },function(){ ACT_REMOTE=false; });
+      }catch(e){ ACT_REMOTE=false; }
+    }
+    var p=document.getElementById('pane-act'); if(p&&p.classList.contains('on')) renderAct();
+  }
+  async function actPull(){
+    actLoadLocal();
+    if(!sb) return;
+    try{
+      var q=sb.from('activity_log').select('*');
+      if(q && q.order) q=q.order('at',{ascending:false}).limit(300);
+      var res=await q;
+      if(!res||res.error||!res.data){ if(res&&res.error) ACT_REMOTE=false; return; }
+      var seen={}, all=[];
+      res.data.concat(ACT).forEach(function(e){ if(e&&e.id&&!seen[e.id]){ seen[e.id]=1; all.push(e); } });
+      all.sort(function(a,b){ return b.at-a.at; });
+      ACT=all.slice(0,400); actSaveLocal();
+      var p=document.getElementById('pane-act'); if(p&&p.classList.contains('on')) renderAct();
+    }catch(e){ ACT_REMOTE=false; }
+  }
+  function actDayLabel(ts){
+    var d=new Date(ts), t=new Date(); t.setHours(0,0,0,0);
+    var d0=new Date(ts); d0.setHours(0,0,0,0);
+    var diff=Math.round((t-d0)/86400000);
+    if(diff===0) return 'Today'; if(diff===1) return 'Yesterday';
+    return d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+  }
+  function renderAct(){
+    var fEl=document.getElementById('actFilters'), lEl=document.getElementById('actList'); if(!fEl||!lEl) return;
+    var people=[]; ACT.forEach(function(e){ if(people.indexOf(e.who)<0) people.push(e.who); });
+    var chips=[['all','All'],['booking','Bookings'],['cost','Costs'],['del','Deleted']].concat(people.length>1?people.map(function(p){return ['p:'+p,p];}):[]);
+    fEl.innerHTML=chips.map(function(c){ return '<button data-actf="'+esc(c[0])+'" class="'+(ACT_FILTER===c[0]?'on':'')+'">'+esc(c[1])+'</button>'; }).join('');
+    var list=ACT.filter(function(e){
+      if(ACT_FILTER==='all') return true;
+      if(ACT_FILTER==='booking') return e.kind==='booking';
+      if(ACT_FILTER==='cost') return e.kind==='cost'||e.kind==='revenue';
+      if(ACT_FILTER==='del') return e.act==='del';
+      return ACT_FILTER==='p:'+e.who;
+    });
+    if(!list.length){ lEl.innerHTML='<div class="empty">'+(ACT.length?'Nothing here.':'Nothing logged yet. Changes from now on show up here.')+'</div>'; return; }
+    var html='', last='';
+    list.slice(0,150).forEach(function(e){
+      var dl=actDayLabel(e.at); if(dl!==last){ html+='<div class="act-day">'+esc(dl)+'</div>'; last=dl; }
+      var tm=new Date(e.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+      var mine=e.who===ACTOR;
+      var canRestore=e.act==='del'&&e.kind==='booking'&&e.snap&&e.snap.bk&&!S.bookings.some(function(x){return x.id===e.snap.bk.id;});
+      html+='<div class="act"><div class="act-av'+(mine?'':' o')+'">'+esc((e.who||'?').charAt(0).toUpperCase())+'</div>'+
+        '<div class="act-body"><div class="act-t"><span class="act-tag '+(e.act==='del'?'t-del':e.act==='add'?'t-add':'t-edit')+'">'+(e.act==='del'?'Deleted':e.act==='add'?'Added':'Edited')+'</span>'+e.title+(e.detail?'<br>'+e.detail:'')+'</div>'+
+        '<div class="act-m">'+tm+' \u00b7 '+esc(e.who)+'</div></div>'+
+        (canRestore?'<button class="act-r" data-actrestore="'+esc(e.id)+'">Restore</button>':'')+'</div>';
+    });
+    lEl.innerHTML=html;
+  }
+  document.addEventListener('click',function(ev){
+    var el;
+    if((el=ev.target.closest('[data-actf]'))){ ACT_FILTER=el.dataset.actf; renderAct(); return; }
+    if((el=ev.target.closest('[data-actrestore]'))){
+      var e=ACT.filter(function(x){return x.id===el.dataset.actrestore;})[0]; if(!e||!e.snap) return;
+      if(S.bookings.some(function(x){return x.id===e.snap.bk.id;})){ renderAct(); return; }
+      S.bookings.push(e.snap.bk);
+      if(e.snap.fee && !S.costs.some(function(c){return c.id===e.snap.fee.id;})) S.costs.push(e.snap.fee);
+      binRemove(e.snap.bk.id); save(); render(); renderAct(); flash('Booking restored');
+    }
+  });
+  actLoadLocal();
 
   // ================= RENDER =================
   function render(){
@@ -2994,13 +3165,14 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   function goTab(n){
     document.querySelectorAll('.tab').forEach(function(x){ x.classList.toggle('on',x.dataset.pane===n); });
     var moreBtn=document.getElementById('tabMore');
-    if(moreBtn) moreBtn.classList.toggle('on',n==='per'||n==='rep'||n==='cust'||n==='set');
+    if(moreBtn) moreBtn.classList.toggle('on',n==='per'||n==='rep'||n==='cust'||n==='set'||n==='act');
     var mbg=document.getElementById('moreBg'); if(mbg) mbg.classList.remove('open');
     document.querySelectorAll('.pane').forEach(function(x){ x.classList.remove('on'); });
     document.getElementById('pane-'+n).classList.add('on');
     if(n==='rep') renderReports();
     if(n==='leads') renderLeads();
     if(n==='cust') renderCustomers();
+    if(n==='act') renderAct();
   }
 
   // ================= REPORTS =================
