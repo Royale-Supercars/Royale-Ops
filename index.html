@@ -882,7 +882,7 @@
     </select></div>
     <div class="field"><label>Vehicle</label><select id="rCar">
       <option>Not vehicle-related</option><option>Brabus G-Wagon</option><option>Cadillac Escalade</option>
-      <option>Ben's V-Class</option><option>George's V-Class</option>
+      <option>George's V-Class</option>
     </select></div>
     <div class="field"><label>Details</label><textarea id="rNote" placeholder="Client, what it was for"></textarea></div>
     <button class="submit rev" id="saveRev">Save revenue</button>
@@ -1875,8 +1875,15 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   }
 
   function calCars(){
-    var list=CARS.filter(function(c){ return c!=="Ben's V-Class" || S.bookings.some(function(b){return b.vehicle===c;}); });
-    S.bookings.forEach(function(b){ if(b.vehicle && list.indexOf(b.vehicle)<0) list.push(b.vehicle); });
+    // the three cars we run today are always listed; any other car only appears in the months it actually has bookings
+    var list=["Brabus G-Wagon","Cadillac Escalade","George's V-Class"];
+    var vb=new Date(); vb.setDate(1); vb.setMonth(vb.getMonth()+calOff);
+    var ms=iso(new Date(vb.getFullYear(),vb.getMonth(),1)), me=iso(new Date(vb.getFullYear(),vb.getMonth()+1,0));
+    S.bookings.forEach(function(b){
+      if(!b.vehicle || list.indexOf(b.vehicle)>=0) return;
+      var s=b.start||'', e=b.end||b.start||'';
+      if(s<=me && e>=ms) list.push(b.vehicle);
+    });
     return list;
   }
   var calFOpen=false;
@@ -3457,7 +3464,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       closeAll(); goTab('dash');
       setV('rAmt',r.amount); setV('rRecv',(r.received===null||r.received===undefined)?'':r.received);
       pmFill('rPm',r); rPmUpd(); if(!pmSum(r)) setV('rAmt',r.amount);
-      setSel('rType',r.type); setSel('rCar',r.car||'Not vehicle-related');
+      setSel('rType',r.type);
+      (function(){ var rc=document.getElementById('rCar'); if(r.car && !Array.prototype.some.call(rc.options,function(o){return o.value===r.car||o.text===r.car;})){ var op=document.createElement('option'); op.textContent=r.car; rc.appendChild(op); } })();
+      setSel('rCar',r.car||'Not vehicle-related');
       setV('rNote',r.note); setV('rDate',r.date); rFeeUpd();
       edit.rv=r.id;
       openForm('formRev','btnRev','saveRev','revFormTitle','Editing revenue');
