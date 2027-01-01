@@ -721,6 +721,16 @@
   .ac-cancel{background:#1c2230;border:1px solid #2a3140;color:#f2f4f8}
   .ac-ok{background:#ff6b6b;border:0;color:#2a0808}
   @media print{.ac-bg{display:none!important}}
+
+  .fx-toggle{display:flex;justify-content:space-between;align-items:center;width:100%;background:none;border:1px dashed var(--hair-hot);border-radius:12px;color:#aeb8cc;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;padding:12px 14px;margin-top:12px;cursor:pointer}
+  .fx-box{display:none;background:var(--void);border:1px solid var(--hair);border-radius:14px;padding:14px;margin-top:10px}
+  .fx-box.open{display:block}
+  .fx-info{font-size:12px;color:var(--green);margin:-2px 0 8px}
+  .fx-info.warn{color:var(--amber)}
+  .fx-result{font-size:13.5px;color:#aeb8cc}
+  .fx-result b{color:var(--ice);font-size:15px}
+  .fx-credit{font-size:10.5px;color:var(--dimmer);margin-top:10px;line-height:1.4}
+  .fx-credit a{color:var(--dim)}
 </style>
 </head>
 <body>
@@ -976,6 +986,21 @@
           <div><span class="pm-k">Payment link</span><input type="number" id="bPmLink" inputmode="decimal" placeholder="0"></div>
         </div>
         <div class="pm-note" id="bPmNote">Fill any of these and Paid so far adds up automatically.</div>
+        <button type="button" class="fx-toggle" id="fxToggle"><span>Cash in another currency</span><span class="chev">&#9662;</span></button>
+        <div class="fx-box" id="fxBox">
+          <div class="field-row">
+            <div class="field"><label>Currency</label><select id="bFxCur">
+              <option>USD</option><option>EUR</option><option>GBP</option><option>SAR</option><option>RUB</option><option>INR</option><option>PKR</option>
+              <option>CNY</option><option>KWD</option><option>QAR</option><option>OMR</option><option>BHD</option><option>TRY</option><option>CAD</option><option>AUD</option><option>CHF</option><option>JPY</option><option>EGP</option><option>KZT</option><option>UAH</option>
+            </select></div>
+            <div class="field"><label>Amount received</label><input type="number" id="bFxAmt" inputmode="decimal" placeholder="0"></div>
+          </div>
+          <div class="field"><label>Rate (AED for 1 <span id="fxCurLbl">USD</span>)</label><input type="number" id="bFxRate" inputmode="decimal" step="0.0001" placeholder="Rate"></div>
+          <div class="fx-info" id="bFxInfo">Loading today's rate...</div>
+          <div class="fx-result" id="bFxRes"></div>
+          <button type="button" class="btn pri" id="bFxAdd" style="width:100%;margin-top:10px">Add to Cash</button>
+          <div class="fx-credit">Rates by <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">ExchangeRate-API</a> &middot; market rate, type your own if the exchange gives less</div>
+        </div>
       </div>
       <div class="field"><label>Received in bank</label><input type="number" id="bRecv" inputmode="decimal" placeholder="Blank if the full amount landed"></div>
     </div>
@@ -2237,6 +2262,63 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     return upd;
   }
   var bPmUpd=pmWire('bPm','bColl',function(){ bkReadout(); });
+  // ---- cash in another currency: live rate with saved fallback; everything is stored in AED
+  var fxPending=[];
+  var FXKEY='royale_fx_rates';
+  var fxData=null; // {at:unix seconds of provider update, got:ms fetched, rates:{CUR:foreign per 1 AED}}
+  try{ fxData=JSON.parse(localStorage.getItem(FXKEY)||'null'); }catch(e){ fxData=null; }
+  function fxFetch(){
+    if(fxData && Date.now()-fxData.got<3*3600*1000) return Promise.resolve(false);
+    return fetch('https://open.er-api.com/v6/latest/AED').then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.result==='success' && j.rates){
+        fxData={at:j.time_last_update_unix,got:Date.now(),rates:j.rates};
+        try{ localStorage.setItem(FXKEY,JSON.stringify(fxData)); }catch(e){}
+        return true;
+      }
+      throw new Error('bad');
+    });
+  }
+  function fxAedPer(cur){ return (fxData&&fxData.rates&&fxData.rates[cur])?1/fxData.rates[cur]:null; }
+  function fxResult(){
+    var amt=parseFloat(V('bFxAmt'))||0, rate=parseFloat(V('bFxRate'))||0, cur=V('bFxCur');
+    document.getElementById('bFxRes').innerHTML=(amt>0&&rate>0)?(amt.toLocaleString('en-US')+' '+cur+' &times; '+rate+' = <b>'+fmt(Math.round(amt*rate))+'</b>'):'';
+  }
+  function fxApply(fresh){
+    var cur=V('bFxCur'); document.getElementById('fxCurLbl').textContent=cur;
+    var r=fxAedPer(cur), info=document.getElementById('bFxInfo');
+    if(r){
+      document.getElementById('bFxRate').value=(Math.round(r*10000)/10000);
+      var when=new Date(fxData.at*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+      info.textContent=(fresh?'Live rate':'Saved rate')+' from '+when+(fresh?'':' (no connection, check it before using)');
+      info.className='fx-info'+(fresh?'':' warn');
+    } else {
+      document.getElementById('bFxRate').value='';
+      info.textContent='No rate available right now. Type the rate you are using.'; info.className='fx-info warn';
+    }
+    fxResult();
+  }
+  function fxLoad(){
+    document.getElementById('bFxInfo').textContent="Loading today's rate..."; document.getElementById('bFxInfo').className='fx-info';
+    fxFetch().then(function(){ fxApply(true); }).catch(function(){ fxApply(false); });
+  }
+  document.getElementById('fxToggle').addEventListener('click',function(){
+    var bx=document.getElementById('fxBox'), o=bx.classList.toggle('open');
+    this.querySelector('.chev').innerHTML=o?'&#9652;':'&#9662;';
+    if(o) fxLoad();
+  });
+  document.getElementById('bFxCur').addEventListener('change',function(){ fxApply(fxData&&Date.now()-fxData.got<3*3600*1000); });
+  document.getElementById('bFxAmt').addEventListener('input',fxResult);
+  document.getElementById('bFxRate').addEventListener('input',fxResult);
+  document.getElementById('bFxAdd').addEventListener('click',function(){
+    var amt=parseFloat(V('bFxAmt'))||0, rate=parseFloat(V('bFxRate'))||0, cur=V('bFxCur');
+    if(!(amt>0&&rate>0)) return;
+    var aed=Math.round(amt*rate);
+    setV('bPmCash',(parseFloat(V('bPmCash'))||0)+aed);
+    document.getElementById('bPmCash').dispatchEvent(new Event('input'));
+    fxPending.push('Cash '+amt+' '+cur+' @ '+rate+' = AED '+aed+' ('+lbl(today())+')');
+    setV('bFxAmt',''); fxResult();
+    document.getElementById('bFxInfo').textContent='Added '+fmt(aed)+' to Cash.'; document.getElementById('bFxInfo').className='fx-info';
+  });
   var rPmUpd=pmWire('rPm','rAmt',function(){ revReadout(); });
   function pmRead(pref,had){
     var c=parseFloat(V(pref+'Cash'))||0,k=parseFloat(V(pref+'Card'))||0,l=parseFloat(V(pref+'Link'))||0;
@@ -2290,6 +2372,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     document.getElementById('revFormTitle').textContent='Other revenue';
     ['bCust','bPhone','bTotal','bColl','bRecv','bCost','cAmt','cNote','cDriver','bPmCash','bPmCard','bPmLink','rPmCash','rPmCard','rPmLink','rAmt','rRecv','rNote','piAmt','piNote','poAmt','poNote','bStartT'].forEach(function(i){ setV(i,''); });
     setSel('bStage','confirmed'); setSel('bB2b',''); setV('bB2bCo',''); setV('bDelLoc',''); setV('bDelTime','');
+    fxPending=[]; (function(){ var fb=document.getElementById('fxBox'); if(fb){ fb.classList.remove('open'); document.getElementById('fxToggle').querySelector('.chev').innerHTML='&#9662;'; setV('bFxAmt',''); } })();
     var mob=document.getElementById('moreOptsBody'); if(mob) mob.classList.remove('open');
     var mobb=document.getElementById('moreOptsBtn'); if(mobb) mobb.querySelector('.chev').innerHTML='&#9662;';
     var chh=document.getElementById('custHint'); if(chh){ chh.style.display='none'; chh.innerHTML=''; }
@@ -2802,8 +2885,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       pm:pmRead('bPm',!!(edit.bk&&(S.bookings.filter(function(b){return b.id===edit.bk;})[0]||{}).pm)),
       received: rv===''?null:(parseFloat(rv)||0),
       cost: borrowed?(parseFloat(V('bCost'))||0):0,
-      notes:''
+      notes:(prevBk.notes||'')+(fxPending.length?((prevBk.notes?' - ':'')+fxPending.join(' - ')):'')
     };
+    fxPending=[];
     var dl=V('bDelLoc').trim(), dt=V('bDelTime').trim();
     if(dl||dt||prevBk.delLoc!==undefined||prevBk.delTime!==undefined){ d.delLoc=dl||undefined; d.delTime=dt||undefined; if(!dl&&!dt){ d.delLoc=''; d.delTime=''; } }
     var id;
