@@ -884,6 +884,7 @@
 <!-- ===== BOOKINGS ===== -->
 <div class="pane" id="pane-book">
   <div class="actions one"><button class="btn" id="btnBk">+ New booking</button></div>
+  <button class="tl-link" id="binLink" style="margin-top:0;margin-bottom:6px">Recently deleted &rsaquo;</button>
 
   <div class="form" id="formBk">
     <span class="eyebrow" id="bkFormTitle">New booking</span>
@@ -1091,6 +1092,8 @@
 
 <div class="pane" id="pane-set">
   <button class="tl-link" id="setBack">&lsaquo; Back to Personal</button>
+  <section class="section"><span class="eyebrow">Recently deleted bookings</span><div id="binList"></div>
+  <p class="note">Kept on this device for 60 days. Restoring puts the booking back exactly as it was.</p></section>
   <button class="toggle-log" data-log="dbWrap">Database connection</button>
   <div class="logwrap" id="dbWrap">
     <div class="feecalc" id="dbStatus" style="margin-top:15px">Checking&hellip;</div>
@@ -1836,6 +1839,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
         ks.map(function(k,i){return '<div class="row"><div class="row-main"><div class="row-name"><span class="d" style="background:'+cols[i%cols.length]+'"></span>'+esc(k)+'</div></div><div class="row-amt out">'+fmt(by[k])+'</div></div>';}).join('')
         :'<div class="empty">Nothing spent yet this cycle.</div>';
     })();
+    renderBin();
     renderCal();
     if(document.getElementById('pane-cust').classList.contains('on')) renderCustomers();
     var ex=document.getElementById('exportBox'); if(ex) ex.value=JSON.stringify(S);
@@ -2088,6 +2092,28 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       S.costs.push({id:fid,amount:fee,type:'Payment fees',linked:ownerId,
         note:label,date:date||today()});
     }
+  }
+  var BIN='royale_deleted_bookings';
+  function binGet(){ try{ var a=JSON.parse(localStorage.getItem(BIN)||'[]'); var cut=Date.now()-60*86400000; return a.filter(function(x){return x&&x.bk&&x.at>cut;}); }catch(e){ return []; } }
+  function binSet(a){ try{ localStorage.setItem(BIN,JSON.stringify(a)); }catch(e){} }
+  function binAdd(b){
+    var fee=S.costs.filter(function(c){return c.id==='fee-'+b.id;})[0]||null;
+    var a=binGet().filter(function(x){return x.bk.id!==b.id;});
+    a.unshift({at:Date.now(),bk:JSON.parse(JSON.stringify(b)),fee:fee?JSON.parse(JSON.stringify(fee)):null});
+    binSet(a);
+  }
+  function binRemove(id){ binSet(binGet().filter(function(x){return x.bk.id!==id;})); }
+  function renderBin(){
+    var el=document.getElementById('binList'); if(!el) return;
+    var a=binGet();
+    var cnt=document.getElementById('binLink'); if(cnt) cnt.textContent='Recently deleted'+(a.length?' ('+a.length+')':'')+' \u203A';
+    el.innerHTML=a.length?a.map(function(x){
+      var b=x.bk, d=new Date(x.at);
+      return '<div class="row"><div class="row-main"><div class="row-name">'+esc(b.customer||autoName(b.vehicle,b.source,b.type,b.service))+'</div>'+
+        '<div class="row-meta">'+esc(b.vehicle||'')+' &middot; '+esc(lbl(b.start))+' &middot; '+fmt(b.total)+'</div>'+
+        '<div class="row-meta">Deleted '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'</div></div>'+
+        '<button class="mini" data-restore="'+esc(b.id)+'">Restore</button></div>';
+    }).join('')+'<button class="tl-link" data-binclear="1">Clear list</button>':'<div class="empty">Nothing deleted recently.</div>';
   }
   function dropFee(ownerId){
     S.costs=S.costs.filter(function(c){ return c.id!=='fee-'+ownerId; });
@@ -3353,7 +3379,27 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       var wb=S.bookings.filter(function(x){return x.id===el.dataset.wa;})[0]; if(wb) openBkDetail(wb);
       return;
     }
-    if((el=ev.target.closest('[data-db]'))){ dropFee(el.dataset.db); S.bookings=S.bookings.filter(function(x){return x.id!==el.dataset.db;}); save(); render(); return; }
+    if((el=ev.target.closest('[data-db]'))){
+      var delB=S.bookings.filter(function(x){return x.id===el.dataset.db;})[0];
+      if(!delB) return;
+      var nm=delB.customer||autoName(delB.vehicle,delB.source,delB.type,delB.service);
+      if(!window.confirm('Delete the booking for '+nm+' ('+lbl(delB.start)+')?\n\nYou can bring it back from Settings > Recently deleted.')) return;
+      binAdd(delB);
+      dropFee(el.dataset.db); S.bookings=S.bookings.filter(function(x){return x.id!==el.dataset.db;}); save(); render(); renderBin(); return;
+    }
+    if((el=ev.target.closest('[data-restore]'))){
+      var item=binGet().filter(function(x){return x.bk.id===el.dataset.restore;})[0];
+      if(!item) return;
+      if(S.bookings.some(function(x){return x.id===item.bk.id;})){ binRemove(item.bk.id); renderBin(); return; }
+      S.bookings.push(item.bk);
+      if(item.fee && !S.costs.some(function(c){return c.id===item.fee.id;})) S.costs.push(item.fee);
+      binRemove(item.bk.id); save(); render(); renderBin();
+      return;
+    }
+    if((el=ev.target.closest('[data-binclear]'))){
+      if(window.confirm('Clear the recently deleted list? These bookings can then not be restored.')){ localStorage.removeItem(BIN); renderBin(); }
+      return;
+    }
     if((el=ev.target.closest('[data-ext]'))){
       var eb=S.bookings.filter(function(x){return x.id===el.dataset.ext;})[0]; if(!eb) return;
       openExtModal(eb);
@@ -3406,6 +3452,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   document.querySelectorAll('.tab').forEach(function(tb){
     tb.addEventListener('click',function(){ goTab(tb.dataset.pane); window.scrollTo(0,0); });
   });
+  document.getElementById('binLink').addEventListener('click',function(){ goTab('set'); window.scrollTo(0,0); renderBin(); });
   document.getElementById('goSettings').addEventListener('click',function(){ goTab('set'); window.scrollTo(0,0); });
   document.getElementById('setBack').addEventListener('click',function(){ goTab('per'); window.scrollTo(0,0); });
   document.getElementById('tabMore').addEventListener('click',function(){
