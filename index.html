@@ -702,6 +702,14 @@
     .pf{position:absolute;left:15mm;right:15mm;bottom:9mm;font-size:8.5px;color:#566074;border-top:1px solid #222834;padding-top:6px}
   }
 
+  /* ---- fit fixes (iPhone date/time boxes, action buttons) ---- */
+  .field,.field-row>*{min-width:0}
+  .field-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .field input[type=date],.field input[type=time]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;height:49px;line-height:1.2;text-align:left;padding:0 14px}
+  .field input[type=date]::-webkit-date-and-time-value,.field input[type=time]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.2em}
+  .bk-acts{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bk-acts .mini{display:flex;align-items:center;justify-content:center;height:42px;padding:0 4px;font-size:13px;white-space:nowrap}
+
   .ac-bg{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:24px}
   .ac-bg.open{display:flex}
   .ac-card{width:100%;max-width:340px;background:#161a22;border:1px solid #2a3140;border-radius:22px;padding:22px 20px 18px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
@@ -2001,7 +2009,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
         (b.notes?'<div class="bk-note">'+esc(b.notes)+'</div>':'')+
         '<div class="bk-acts"><button class="mini" data-wa="'+b.id+'">WhatsApp</button><button class="mini" data-eb="'+b.id+'">Edit</button>'+
         '<button class="mini" data-ext="'+b.id+'">Extend</button>'+
-        '<button class="mini" data-swap="'+b.id+'">Swap Vehicle</button>'+
+        '<button class="mini" data-swap="'+b.id+'">Swap</button>'+
         '<button class="mini danger" data-db="'+b.id+'">Delete</button></div></div>';
     }).join('');
   }
