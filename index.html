@@ -701,6 +701,18 @@
     .pnote{font-size:9.5px;color:#7e8798;margin-top:6px}
     .pf{position:absolute;left:15mm;right:15mm;bottom:9mm;font-size:8.5px;color:#566074;border-top:1px solid #222834;padding-top:6px}
   }
+
+  .ac-bg{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:24px}
+  .ac-bg.open{display:flex}
+  .ac-card{width:100%;max-width:340px;background:#161a22;border:1px solid #2a3140;border-radius:22px;padding:22px 20px 18px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  .ac-title{font-size:18px;font-weight:800;color:#f2f4f8}
+  .ac-body{font-size:13.5px;line-height:1.5;color:#aeb8cc;margin-top:10px}
+  .ac-body b{color:#f2f4f8}
+  .ac-btns{display:flex;gap:10px;margin-top:20px}
+  .ac-btns button{flex:1;font-family:'Inter',sans-serif;font-size:14px;font-weight:700;border-radius:13px;padding:14px;cursor:pointer}
+  .ac-cancel{background:#1c2230;border:1px solid #2a3140;color:#f2f4f8}
+  .ac-ok{background:#ff6b6b;border:0;color:#2a0808}
+  @media print{.ac-bg{display:none!important}}
 </style>
 </head>
 <body>
@@ -1264,6 +1276,7 @@
   </div>
 </div>
 <div id="printDoc"></div>
+<div class="ac-bg" id="appConfirm"><div class="ac-card"><div class="ac-title" id="acTitle"></div><div class="ac-body" id="acBody"></div><div class="ac-btns"><button class="ac-cancel" id="acCancel">Cancel</button><button class="ac-ok" id="acOk">Delete</button></div></div></div>
 <nav class="tabs">
   <button class="tab on" data-pane="dash"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dash</button>
   <button class="tab" data-pane="book"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/></svg>Bookings</button>
@@ -2092,6 +2105,15 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       S.costs.push({id:fid,amount:fee,type:'Payment fees',linked:ownerId,
         note:label,date:date||today()});
     }
+  }
+  function appConfirm(title,bodyHtml,okLabel,onOk){
+    var m=document.getElementById('appConfirm');
+    document.getElementById('acTitle').textContent=title;
+    document.getElementById('acBody').innerHTML=bodyHtml;
+    var ok=document.getElementById('acOk'); ok.textContent=okLabel;
+    ok.onclick=function(){ m.classList.remove('open'); onOk(); };
+    document.getElementById('acCancel').onclick=function(){ m.classList.remove('open'); };
+    m.classList.add('open');
   }
   var BIN='royale_deleted_bookings';
   function binGet(){ try{ var a=JSON.parse(localStorage.getItem(BIN)||'[]'); var cut=Date.now()-60*86400000; return a.filter(function(x){return x&&x.bk&&x.at>cut;}); }catch(e){ return []; } }
@@ -3383,9 +3405,11 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       var delB=S.bookings.filter(function(x){return x.id===el.dataset.db;})[0];
       if(!delB) return;
       var nm=delB.customer||autoName(delB.vehicle,delB.source,delB.type,delB.service);
-      if(!window.confirm('Delete the booking for '+nm+' ('+lbl(delB.start)+')?\n\nYou can bring it back from Settings > Recently deleted.')) return;
-      binAdd(delB);
-      dropFee(el.dataset.db); S.bookings=S.bookings.filter(function(x){return x.id!==el.dataset.db;}); save(); render(); renderBin(); return;
+      appConfirm('Delete this booking?', '<b>'+esc(nm)+'</b><br>'+esc(delB.vehicle||'')+' &middot; '+esc(lbl(delB.start))+' &middot; '+fmt(delB.total)+'<br><br>You can bring it back any time from Settings &rsaquo; Recently deleted.', 'Delete', function(){
+        binAdd(delB);
+        dropFee(delB.id); S.bookings=S.bookings.filter(function(x){return x.id!==delB.id;}); save(); render(); renderBin();
+      });
+      return;
     }
     if((el=ev.target.closest('[data-restore]'))){
       var item=binGet().filter(function(x){return x.bk.id===el.dataset.restore;})[0];
@@ -3397,7 +3421,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
       return;
     }
     if((el=ev.target.closest('[data-binclear]'))){
-      if(window.confirm('Clear the recently deleted list? These bookings can then not be restored.')){ localStorage.removeItem(BIN); renderBin(); }
+      appConfirm('Clear the list?','These bookings can then not be restored.','Clear',function(){ localStorage.removeItem(BIN); renderBin(); });
       return;
     }
     if((el=ev.target.closest('[data-ext]'))){
